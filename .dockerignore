@@ -1,0 +1,5 @@
+.git/
+backend/.venv/
+backend/models/
+**/__pycache__/
+*.pyc

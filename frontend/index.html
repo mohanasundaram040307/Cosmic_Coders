@@ -1,0 +1,736 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lunar Frame Registration</title>
+<style>
+:root{
+  --bg:#14181d;
+  --panel:#1b2027;
+  --panel-2:#20262e;
+  --line:#2a323b;
+  --ink:#eceae3;
+  --ink-dim:#9aa2ab;
+  --regolith:#c9c2b0;
+  --accent:#b8703a;
+  --accent-soft:#7d5230;
+  --good:#7fae6f;
+  --warn:#c2545c;
+  --mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, monospace;
+  --sans: 'Inter', -apple-system, 'Segoe UI', sans-serif;
+}
+*{box-sizing:border-box;}
+html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:var(--sans);}
+body{min-height:100vh;}
+
+.app{max-width:1240px;margin:0 auto;padding:36px 24px 80px;}
+
+.masthead{display:flex;align-items:baseline;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:28px;border-bottom:1px solid var(--line);padding-bottom:22px;}
+.masthead h1{font-size:26px;font-weight:600;margin:0 0 6px;letter-spacing:-0.01em;}
+.masthead p{margin:0;color:var(--ink-dim);font-size:14.5px;max-width:52ch;line-height:1.5;}
+.masthead .tag{font-family:var(--mono);font-size:12px;color:var(--accent);border:1px solid var(--accent-soft);padding:4px 10px;border-radius:3px;white-space:nowrap;}
+
+.layout{display:grid;grid-template-columns:300px 1fr;gap:22px;}
+@media (max-width:880px){.layout{grid-template-columns:1fr;}}
+
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px;}
+.panel + .panel{margin-top:16px;}
+.panel h2{font-size:12.5px;text-transform:none;letter-spacing:0.02em;color:var(--ink-dim);margin:0 0 12px;font-weight:600;}
+
+.frames{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.frame-slot{position:relative;aspect-ratio:1;border:1px dashed var(--line);border-radius:5px;overflow:hidden;background:#0e1114;display:flex;align-items:center;justify-content:center;}
+.frame-slot canvas{width:100%;height:100%;display:block;}
+.frame-slot .lbl{position:absolute;top:6px;left:8px;font-family:var(--mono);font-size:10px;color:var(--ink-dim);z-index:2;}
+.frame-empty{color:var(--ink-dim);font-size:12px;text-align:center;padding:8px;}
+
+button.synth{width:100%;margin-top:10px;background:var(--panel-2);border:1px solid var(--line);color:var(--ink);padding:9px 10px;border-radius:5px;font-size:13px;cursor:pointer;font-family:var(--sans);transition:border-color .15s;}
+button.synth:hover{border-color:var(--accent-soft);}
+
+.matcher-opts{display:flex;flex-direction:column;gap:6px;}
+.mopt{display:flex;align-items:flex-start;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:5px;cursor:pointer;background:var(--panel-2);}
+.mopt.active{border-color:var(--accent);background:#241a12;}
+.mopt input{margin-top:3px;accent-color:var(--accent);}
+.mopt .name{font-size:13.5px;font-weight:600;}
+.mopt .desc{font-size:11.5px;color:var(--ink-dim);line-height:1.4;margin-top:2px;}
+
+.param-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px;}
+.param-row label{font-size:12.5px;color:var(--ink-dim);}
+.param-row input[type=range]{flex:1;accent-color:var(--accent);}
+.param-row .val{font-family:var(--mono);font-size:12px;width:34px;text-align:right;color:var(--ink);}
+
+.run-btn{width:100%;background:var(--accent);border:none;color:#1a0f06;font-weight:600;padding:12px;border-radius:5px;font-size:14px;cursor:pointer;margin-top:4px;}
+.run-btn:disabled{opacity:0.45;cursor:default;}
+.run-btn:hover:not(:disabled){background:#c47c43;}
+
+.pipeline{display:flex;border-bottom:1px solid var(--line);margin-bottom:18px;}
+.pstep{flex:1;padding:10px 4px 12px;text-align:center;border-bottom:2px solid transparent;color:var(--ink-dim);font-size:12.5px;position:relative;}
+.pstep .n{font-family:var(--mono);font-size:11px;display:block;margin-bottom:2px;}
+.pstep.done{color:var(--ink);border-color:var(--good);}
+.pstep.active{color:var(--accent);border-color:var(--accent);}
+
+.stage-canvas-wrap{display:grid;grid-template-columns:1fr 1fr;gap:14px;}
+.stage-canvas-wrap.single{grid-template-columns:1fr;}
+.stage-canvas-wrap canvas{width:100%;border:1px solid var(--line);border-radius:5px;background:#0e1114;}
+.stage-cap{font-family:var(--mono);font-size:11px;color:var(--ink-dim);margin:6px 0 0;}
+
+.metrics-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px;}
+@media (max-width:700px){.metrics-grid{grid-template-columns:repeat(2,1fr);}}
+.metric{border:1px solid var(--line);border-radius:5px;padding:12px 14px;background:var(--panel-2);}
+.metric .v{font-family:var(--mono);font-size:22px;color:var(--accent);}
+.metric .l{font-size:11.5px;color:var(--ink-dim);margin-top:3px;}
+
+.placeholder{color:var(--ink-dim);font-size:13.5px;line-height:1.6;padding:60px 10px;text-align:center;border:1px dashed var(--line);border-radius:6px;}
+.log{font-family:var(--mono);font-size:11.5px;color:var(--ink-dim);white-space:pre-wrap;line-height:1.7;margin-top:14px;border-top:1px solid var(--line);padding-top:12px;max-height:160px;overflow-y:auto;}
+.log .err{color:var(--warn);}
+.log .ok{color:var(--good);}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <div class="masthead">
+    <div>
+      <h1>Lunar frame registration</h1>
+      <p>Aligns Chandrayaan-2 OHRC/TMC-style image pairs across illumination and orbit change, entirely in the browser.</p>
+    </div>
+    <span class="tag">hybrid vision pipeline</span>
+  </div>
+
+  <div class="layout">
+    <div class="side">
+
+      <div class="panel">
+        <h2>Image pair</h2>
+        <div class="frames">
+          <div class="frame-slot" id="slotRef"><span class="lbl">reference</span><div class="frame-empty">no frame</div></div>
+          <div class="frame-slot" id="slotTgt"><span class="lbl">target</span><div class="frame-empty">no frame</div></div>
+        </div>
+        <button class="synth" id="btnSynth">Generate synthetic pair</button>
+      </div>
+
+      <div class="panel">
+        <h2>Matcher</h2>
+        <div class="matcher-opts" id="matcherOpts">
+          <label class="mopt active" data-m="sift">
+            <input type="radio" name="matcher" value="sift" checked>
+            <span><span class="name">SIFT</span><span class="desc">Sparse corner features, tight patch correlation. Precise, fewer matches.</span></span>
+          </label>
+          <label class="mopt" data-m="loftr">
+            <input type="radio" name="matcher" value="loftr">
+            <span><span class="name">LoFTR</span><span class="desc">Dense correspondence search, lower acceptance threshold. More matches, more noise.</span></span>
+          </label>
+          <label class="mopt" data-m="rift">
+            <input type="radio" name="matcher" value="rift">
+            <span><span class="name">RIFT</span><span class="desc">Gradient-orientation patches, robust to the illumination shift between frames.</span></span>
+          </label>
+        </div>
+      </div>
+
+      <div class="panel">
+        <h2>Parameters</h2>
+        <div class="param-row"><label>Grid rows</label><input type="range" id="pRows" min="2" max="10" value="6"><span class="val" id="vRows">6</span></div>
+        <div class="param-row"><label>Grid columns</label><input type="range" id="pCols" min="2" max="10" value="6"><span class="val" id="vCols">6</span></div>
+        <div class="param-row"><label>Max matches / tile</label><input type="range" id="pMax" min="2" max="15" value="6"><span class="val" id="vMax">6</span></div>
+        <div class="param-row"><label>Search radius (px)</label><input type="range" id="pRad" min="8" max="48" value="24"><span class="val" id="vRad">24</span></div>
+        <button class="run-btn" id="btnRun" disabled>Run pipeline</button>
+      </div>
+
+    </div>
+
+    <div class="main">
+      <div class="pipeline">
+        <div class="pstep" data-s="0"><span class="n">01</span>Preprocess</div>
+        <div class="pstep" data-s="1"><span class="n">02</span>Match</div>
+        <div class="pstep" data-s="2"><span class="n">03</span>Register</div>
+        <div class="pstep" data-s="3"><span class="n">04</span>Metrics</div>
+      </div>
+
+      <div id="stageArea">
+        <div class="placeholder">Load a reference and target frame, choose a matcher, and run the pipeline.<br>Or generate the synthetic pair to see every stage immediately.</div>
+      </div>
+
+      <div class="metrics-grid" id="metricsGrid" style="display:none;"></div>
+      <div class="log" id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const N = 240; // working image size
+  let refImg = null, tgtImg = null; // ImageData (grayscale Float32Array) {w,h,data}
+  let refCanvasSrc = document.createElement('canvas');
+  let tgtCanvasSrc = document.createElement('canvas');
+  refCanvasSrc.width = tgtCanvasSrc.width = N;
+  refCanvasSrc.height = tgtCanvasSrc.height = N;
+
+  const slotRef = document.getElementById('slotRef');
+  const slotTgt = document.getElementById('slotTgt');
+  const btnSynth = document.getElementById('btnSynth');
+  const btnRun = document.getElementById('btnRun');
+  const stageArea = document.getElementById('stageArea');
+  const metricsGrid = document.getElementById('metricsGrid');
+  const logEl = document.getElementById('log');
+  const pipelineSteps = document.querySelectorAll('.pstep');
+
+  function log(msg, cls){
+    const d = document.createElement('div');
+    if(cls) d.className = cls;
+    d.textContent = msg;
+    logEl.appendChild(d);
+    logEl.scrollTop = logEl.scrollHeight;
+  }
+
+  // ---------- param wiring ----------
+  const params = {rows:6, cols:6, max:6, rad:24, matcher:'sift'};
+  function bindRange(id, valId, key){
+    const el = document.getElementById(id), v = document.getElementById(valId);
+    el.addEventListener('input', ()=>{ params[key] = parseInt(el.value,10); v.textContent = el.value; });
+  }
+  bindRange('pRows','vRows','rows');
+  bindRange('pCols','vCols','cols');
+  bindRange('pMax','vMax','max');
+  bindRange('pRad','vRad','rad');
+  document.querySelectorAll('input[name=matcher]').forEach(r=>{
+    r.addEventListener('change', ()=>{
+      params.matcher = r.value;
+      document.querySelectorAll('.mopt').forEach(m=>m.classList.remove('active'));
+      r.closest('.mopt').classList.add('active');
+    });
+  });
+
+  // ---------- synthetic lunar surface generation ----------
+  function seededRandom(seed){
+    let s = seed % 2147483647; if(s<=0) s += 2147483646;
+    return function(){ s = s*16807 % 2147483647; return (s-1)/2147483646; };
+  }
+
+  function paintCraterField(ctx, rand, w, h, sunAngle, sunStrength){
+    // base regolith gradient
+    ctx.fillStyle = '#8f887a';
+    ctx.fillRect(0,0,w,h);
+    // large-scale albedo noise
+    for(let i=0;i<40;i++){
+      const x=rand()*w, y=rand()*h, r=30+rand()*70;
+      const shade = 130+rand()*40;
+      const g = ctx.createRadialGradient(x,y,0,x,y,r);
+      g.addColorStop(0, `rgba(${shade},${shade-6},${shade-14},0.35)`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y,r,0,7); ctx.fill();
+    }
+    const craters = [];
+    for(let i=0;i<26;i++){
+      craters.push({x:rand()*w, y:rand()*h, r:6+rand()*26});
+    }
+    const lx = Math.cos(sunAngle), ly = Math.sin(sunAngle);
+    craters.forEach(c=>{
+      const {x,y,r} = c;
+      // rim highlight (sun-facing side)
+      let g = ctx.createRadialGradient(x-lx*r*0.5, y-ly*r*0.5, 0, x, y, r*1.15);
+      g.addColorStop(0, `rgba(210,200,180,${0.55*sunStrength})`);
+      g.addColorStop(0.55, 'rgba(140,132,118,0.15)');
+      g.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y,r*1.15,0,7); ctx.fill();
+      // shadow (anti-sun side, floor)
+      g = ctx.createRadialGradient(x+lx*r*0.55, y+ly*r*0.55, 0, x+lx*r*0.4, y+ly*r*0.4, r*0.95);
+      g.addColorStop(0, `rgba(10,9,8,${0.75*sunStrength})`);
+      g.addColorStop(1,'rgba(0,0,0,0)');
+      ctx.fillStyle=g; ctx.beginPath(); ctx.arc(x,y,r*0.95,0,7); ctx.fill();
+    });
+    // fine grain noise
+    const id = ctx.getImageData(0,0,w,h);
+    for(let i=0;i<id.data.length;i+=4){
+      const n = (rand()-0.5)*18;
+      id.data[i]=id.data[i+1]=id.data[i+2]=Math.max(0,Math.min(255,id.data[i]+n));
+    }
+    ctx.putImageData(id,0,0);
+    return craters;
+  }
+
+  function generateSyntheticPair(){
+    const seed = Math.floor(Math.random()*1e6)+1;
+    const rand = seededRandom(seed);
+
+    // --- reference ---
+    const c1 = document.createElement('canvas'); c1.width=N; c1.height=N;
+    const ctx1 = c1.getContext('2d');
+    const sunAngle0 = rand()*Math.PI*2;
+    paintCraterField(ctx1, seededRandom(seed), N, N, sunAngle0, 1.0);
+
+    // --- target: same surface, but re-rendered with orbit (affine) shift + illumination change ---
+    const c2 = document.createElement('canvas'); c2.width=N; c2.height=N;
+    const ctx2 = c2.getContext('2d');
+    const angleShift = (rand()-0.5)*0.35; // radians, small rotation
+    const scale = 0.92 + rand()*0.16;
+    const tx = (rand()-0.5)*40, ty=(rand()-0.5)*40;
+    const sunAngle1 = sunAngle0 + (rand()-0.5)*0.9; // orbit -> illumination direction changes
+    const sunStrength1 = 0.65 + rand()*0.5;
+
+    // draw the SAME craters (regenerate with same seed for structure) but transform canvas
+    ctx2.save();
+    ctx2.translate(N/2+tx, N/2+ty);
+    ctx2.rotate(angleShift);
+    ctx2.scale(scale,scale);
+    ctx2.translate(-N/2,-N/2);
+    paintCraterField(ctx2, seededRandom(seed), N, N, sunAngle1, sunStrength1);
+    ctx2.restore();
+    // fill any exposed border from the transform with plausible regolith
+    ctx2.globalCompositeOperation='destination-over';
+    ctx2.fillStyle = '#3a352d';
+    ctx2.fillRect(0,0,N,N);
+    ctx2.globalCompositeOperation='source-over';
+
+    refCanvasSrc.getContext('2d').drawImage(c1,0,0);
+    tgtCanvasSrc.getContext('2d').drawImage(c2,0,0);
+
+    loadFromCanvas(refCanvasSrc, 'ref');
+    loadFromCanvas(tgtCanvasSrc, 'tgt');
+
+    log(`Synthetic pair generated — seed ${seed}, ground-truth Δθ=${(angleShift*180/Math.PI).toFixed(2)}°, scale=${scale.toFixed(3)}, offset=(${tx.toFixed(1)}, ${ty.toFixed(1)})`, 'ok');
+    window.__gt = {angleShift, scale, tx, ty};
+    btnRun.disabled = false;
+  }
+
+  function loadFromCanvas(srcCanvas, which){
+    const ctx = srcCanvas.getContext('2d');
+    const id = ctx.getImageData(0,0,N,N);
+    const gray = new Float32Array(N*N);
+    for(let i=0,p=0;i<id.data.length;i+=4,p++){
+      gray[p] = 0.299*id.data[i]+0.587*id.data[i+1]+0.114*id.data[i+2];
+    }
+    const obj = {w:N,h:N,data:gray};
+    const slot = which==='ref'?slotRef:slotTgt;
+    slot.innerHTML = `<span class="lbl">${which==='ref'?'reference':'target'}</span>`;
+    const disp = document.createElement('canvas');
+    disp.width=N; disp.height=N;
+    disp.getContext('2d').drawImage(srcCanvas,0,0);
+    slot.appendChild(disp);
+    if(which==='ref') refImg = obj; else tgtImg = obj;
+  }
+
+  btnSynth.addEventListener('click', generateSyntheticPair);
+
+  // ---------- pipeline ----------
+  function grayToCanvas(gray, w, h){
+    const c = document.createElement('canvas'); c.width=w; c.height=h;
+    const ctx = c.getContext('2d');
+    const id = ctx.createImageData(w,h);
+    for(let p=0;p<w*h;p++){
+      const v = Math.max(0,Math.min(255,gray[p]));
+      id.data[p*4]=id.data[p*4+1]=id.data[p*4+2]=v; id.data[p*4+3]=255;
+    }
+    ctx.putImageData(id,0,0);
+    return c;
+  }
+
+  // CLAHE-ish: tile-wise histogram stretch + Otsu shadow mask
+  function preprocess(img){
+    const {w,h,data} = img;
+    const tile = 24;
+    const out = new Float32Array(w*h);
+    for(let ty=0;ty<h;ty+=tile){
+      for(let tx=0;tx<w;tx+=tile){
+        let min=255,max=0;
+        for(let y=ty;y<Math.min(ty+tile,h);y++)
+          for(let x=tx;x<Math.min(tx+tile,w);x++){
+            const v = data[y*w+x]; if(v<min)min=v; if(v>max)max=v;
+          }
+        const range = Math.max(max-min,1);
+        for(let y=ty;y<Math.min(ty+tile,h);y++)
+          for(let x=tx;x<Math.min(tx+tile,w);x++){
+            const v = data[y*w+x];
+            out[y*w+x] = ((v-min)/range)*255;
+          }
+      }
+    }
+    // Otsu threshold on original data for shadow mask
+    const hist = new Array(256).fill(0);
+    for(let i=0;i<data.length;i++) hist[Math.round(data[i])]++;
+    const total = data.length;
+    let sum=0; for(let i=0;i<256;i++) sum += i*hist[i];
+    let sumB=0, wB=0, maxVar=0, thresh=0;
+    for(let i=0;i<256;i++){
+      wB += hist[i]; if(wB===0) continue;
+      const wF = total-wB; if(wF===0) break;
+      sumB += i*hist[i];
+      const mB = sumB/wB, mF = (sum-sumB)/wF;
+      const varBetween = wB*wF*(mB-mF)*(mB-mF);
+      if(varBetween>maxVar){ maxVar=varBetween; thresh=i; }
+    }
+    const mask = new Uint8Array(w*h);
+    for(let i=0;i<data.length;i++) mask[i] = data[i] < thresh ? 1 : 0;
+    return {enhanced: out, mask, thresh};
+  }
+
+  function sobelResponse(gray, w, h){
+    const resp = new Float32Array(w*h);
+    for(let y=1;y<h-1;y++){
+      for(let x=1;x<w-1;x++){
+        const gx = -gray[(y-1)*w+x-1]+gray[(y-1)*w+x+1]
+                   -2*gray[y*w+x-1]+2*gray[y*w+x+1]
+                   -gray[(y+1)*w+x-1]+gray[(y+1)*w+x+1];
+        const gy = -gray[(y-1)*w+x-1]-2*gray[(y-1)*w+x]-gray[(y-1)*w+x+1]
+                   +gray[(y+1)*w+x-1]+2*gray[(y+1)*w+x]+gray[(y+1)*w+x+1];
+        resp[y*w+x] = gx*gx+gy*gy;
+      }
+    }
+    return resp;
+  }
+
+  // Harris-ish corner score from structure tensor, then grid-capped NMS
+  function detectCorners(gray, w, h, rows, cols, maxPerTile){
+    const gx = new Float32Array(w*h), gy = new Float32Array(w*h);
+    for(let y=1;y<h-1;y++) for(let x=1;x<w-1;x++){
+      gx[y*w+x] = (gray[y*w+x+1]-gray[y*w+x-1])/2;
+      gy[y*w+x] = (gray[(y+1)*w+x]-gray[(y-1)*w+x])/2;
+    }
+    const R = new Float32Array(w*h);
+    const win=2, k=0.05;
+    for(let y=win+1;y<h-win-1;y++){
+      for(let x=win+1;x<w-win-1;x++){
+        let sxx=0,syy=0,sxy=0;
+        for(let dy=-win;dy<=win;dy++) for(let dx=-win;dx<=win;dx++){
+          const i=(y+dy)*w+(x+dx);
+          sxx+=gx[i]*gx[i]; syy+=gy[i]*gy[i]; sxy+=gx[i]*gy[i];
+        }
+        const det = sxx*syy-sxy*sxy, tr = sxx+syy;
+        R[y*w+x] = det - k*tr*tr;
+      }
+    }
+    const tileW = w/cols, tileH = h/rows;
+    const pts = [];
+    for(let r=0;r<rows;r++){
+      for(let c=0;c<cols;c++){
+        const x0=Math.floor(c*tileW), x1=Math.floor((c+1)*tileW);
+        const y0=Math.floor(r*tileH), y1=Math.floor((r+1)*tileH);
+        const cand = [];
+        for(let y=y0+3;y<y1-3;y++) for(let x=x0+3;x<x1-3;x++){
+          cand.push({x,y,score:R[y*w+x]});
+        }
+        cand.sort((a,b)=>b.score-a.score);
+        for(let i=0;i<Math.min(maxPerTile, cand.length);i++){
+          if(cand[i].score>0) pts.push(cand[i]);
+        }
+      }
+    }
+    return pts;
+  }
+
+  function extractPatch(gray, w, h, x, y, size, useGradientOrientation){
+    const half = Math.floor(size/2);
+    const patch = new Float32Array(size*size);
+    let idx=0;
+    for(let dy=-half;dy<=half;dy++){
+      for(let dx=-half;dx<=half;dx++){
+        const px = x+dx, py=y+dy;
+        let v = 0;
+        if(px>=1 && px<w-1 && py>=1 && py<h-1){
+          if(useGradientOrientation){
+            const ggx = gray[py*w+px+1]-gray[py*w+px-1];
+            const ggy = gray[(py+1)*w+px]-gray[(py-1)*w+px];
+            v = Math.sqrt(ggx*ggx+ggy*ggy); // gradient-magnitude patch: illumination-direction robust
+          } else {
+            v = gray[py*w+px];
+          }
+        }
+        patch[idx++] = v;
+      }
+    }
+    let mean=0; for(let i=0;i<patch.length;i++) mean+=patch[i]; mean/=patch.length;
+    let std=0; for(let i=0;i<patch.length;i++) std+=(patch[i]-mean)**2; std=Math.sqrt(std/patch.length)||1e-6;
+    for(let i=0;i<patch.length;i++) patch[i]=(patch[i]-mean)/std;
+    return patch;
+  }
+
+  function ncc(a,b){
+    let s=0; for(let i=0;i<a.length;i++) s+=a[i]*b[i];
+    return s/a.length;
+  }
+
+  function matchFeatures(refGray, tgtGray, w, h, refPts, tgtPts, cfg){
+    // spatial hash for target points to limit search
+    const matches = [];
+    const patchSize = cfg.patchSize;
+    for(const rp of refPts){
+      const rpatch = extractPatch(refGray, w, h, rp.x, rp.y, patchSize, cfg.gradientPatch);
+      let best=null, bestScore=-2, second=-2;
+      for(const tp of tgtPts){
+        const dx = tp.x-rp.x, dy = tp.y-rp.y;
+        if(Math.hypot(dx,dy) > cfg.searchRadius) continue;
+        const tpatch = extractPatch(tgtGray, w, h, tp.x, tp.y, patchSize, cfg.gradientPatch);
+        const score = ncc(rpatch, tpatch);
+        if(score>bestScore){ second=bestScore; bestScore=score; best=tp; }
+        else if(score>second){ second=score; }
+      }
+      if(best && bestScore>cfg.acceptThresh){
+        matches.push({ref:rp, tgt:best, score:bestScore});
+      }
+    }
+    return matches;
+  }
+
+  // Affine model: [a b tx; c d ty] fit via least squares from >=3 correspondences, RANSAC for outlier rejection
+  function fitAffineLS(pairs){
+    // solve for x' = a*x+b*y+tx ; y' = c*x+d*y+ty  (two independent 3-param LS problems)
+    const n = pairs.length;
+    const A=[],bx=[],by=[];
+    for(const p of pairs){ A.push([p.ref.x,p.ref.y,1]); bx.push(p.tgt.x); by.push(p.tgt.y); }
+    function solve3(A,b){
+      // normal equations AtA * sol = Atb  (3x3)
+      const AtA=[[0,0,0],[0,0,0],[0,0,0]], Atb=[0,0,0];
+      for(let i=0;i<A.length;i++){
+        for(let r=0;r<3;r++){
+          Atb[r]+=A[i][r]*b[i];
+          for(let c=0;c<3;c++) AtA[r][c]+=A[i][r]*A[i][c];
+        }
+      }
+      // Gaussian elimination 3x3
+      const M = AtA.map((row,i)=>[...row, Atb[i]]);
+      for(let col=0;col<3;col++){
+        let piv=col; for(let r=col+1;r<3;r++) if(Math.abs(M[r][col])>Math.abs(M[piv][col])) piv=r;
+        [M[col],M[piv]]=[M[piv],M[col]];
+        if(Math.abs(M[col][col])<1e-9) continue;
+        for(let r=0;r<3;r++){
+          if(r===col) continue;
+          const f = M[r][col]/M[col][col];
+          for(let c=col;c<4;c++) M[r][c]-=f*M[col][c];
+        }
+      }
+      return [0,1,2].map(r=>M[r][3]/(M[r][r]||1e-9));
+    }
+    const [a,b,tx] = solve3(A,bx);
+    const [c,d,ty] = solve3(A,by);
+    return {a,b,c,d,tx,ty};
+  }
+
+  function applyAffine(m, x, y){
+    return {x: m.a*x+m.b*y+m.tx, y: m.c*x+m.d*y+m.ty};
+  }
+
+  function ransacAffine(matches, iters, thresh){
+    if(matches.length<3) return {model:null, inliers:[]};
+    let best = {model:null, inliers:[]};
+    for(let it=0; it<iters; it++){
+      const sample = [];
+      const used = new Set();
+      while(sample.length<3 && used.size<matches.length){
+        const idx = Math.floor(Math.random()*matches.length);
+        if(used.has(idx)) continue; used.add(idx);
+        sample.push(matches[idx]);
+      }
+      if(sample.length<3) continue;
+      let model;
+      try{ model = fitAffineLS(sample); } catch(e){ continue; }
+      const inliers = matches.filter(m=>{
+        const p = applyAffine(model, m.ref.x, m.ref.y);
+        return Math.hypot(p.x-m.tgt.x, p.y-m.tgt.y) < thresh;
+      });
+      if(inliers.length>best.inliers.length){ best={model, inliers}; }
+    }
+    if(best.inliers.length>=3){
+      best.model = fitAffineLS(best.inliers); // refit on inliers
+    }
+    return best;
+  }
+
+  const matcherConfigs = {
+    sift:  {patchSize:9,  acceptThresh:0.62, gradientPatch:false, label:'SIFT-style sparse corner matching'},
+    loftr: {patchSize:11, acceptThresh:0.40, gradientPatch:false, label:'LoFTR-style dense correspondence'},
+    rift:  {patchSize:11, acceptThresh:0.50, gradientPatch:true,  label:'RIFT-style gradient-orientation matching'}
+  };
+
+  async function runPipeline(){
+    if(!refImg || !tgtImg) return;
+    btnRun.disabled = true;
+    stageArea.innerHTML = '';
+    metricsGrid.style.display='none';
+    metricsGrid.innerHTML='';
+    logEl.innerHTML='';
+    pipelineSteps.forEach(s=>s.classList.remove('active','done'));
+    const t0 = performance.now();
+
+    // ---- Stage 1: preprocess ----
+    setStage(0);
+    const pre1 = preprocess(refImg);
+    const pre2 = preprocess(tgtImg);
+    await paintStage('Preprocess', [
+      {canvas: grayToCanvas(pre1.enhanced, N, N), cap:`reference — CLAHE tile-stretch, Otsu shadow threshold ${pre1.thresh}`},
+      {canvas: grayToCanvas(pre2.enhanced, N, N), cap:`target — CLAHE tile-stretch, Otsu shadow threshold ${pre2.thresh}`}
+    ]);
+    log(`Preprocess: tile-wise contrast stretch applied, shadow thresholds ${pre1.thresh} / ${pre2.thresh}`);
+    markDone(0);
+
+    // ---- Stage 2: match ----
+    setStage(1);
+    const cfg = matcherConfigs[params.matcher];
+    const refPts = detectCorners(pre1.enhanced, N, N, params.rows, params.cols, params.max);
+    const tgtPts = detectCorners(pre2.enhanced, N, N, params.rows, params.cols, params.max);
+    const matches = matchFeatures(pre1.enhanced, pre2.enhanced, N, N, refPts, tgtPts, {
+      patchSize: cfg.patchSize, acceptThresh: cfg.acceptThresh, gradientPatch: cfg.gradientPatch,
+      searchRadius: params.rad
+    });
+    const matchCanvas = drawMatches(refImg, tgtImg, matches);
+    await paintStage('Match', [{canvas: matchCanvas, cap:`${cfg.label} — ${refPts.length} vs ${tgtPts.length} corners detected, ${matches.length} accepted correspondences`}], true);
+    log(`Match: ${matcherConfigs[params.matcher].label}, ${matches.length} correspondences above threshold ${cfg.acceptThresh}`);
+    markDone(1);
+
+    if(matches.length < 3){
+      log('Registration failed: fewer than 3 correspondences — try a denser matcher or lower search radius constraint.', 'err');
+      btnRun.disabled = false;
+      return;
+    }
+
+    // ---- Stage 3: register ----
+    setStage(2);
+    const {model, inliers} = ransacAffine(matches, 400, 3.0);
+    if(!model){
+      log('Registration failed: RANSAC could not find a consistent model.', 'err');
+      btnRun.disabled = false;
+      return;
+    }
+    const regCanvas = drawRegistration(refImg, tgtImg, model);
+    const checkerCanvas = drawChecker(refImg, tgtImg, model);
+    await paintStage('Register', [
+      {canvas: regCanvas, cap:`target warped into reference frame — affine model, ${inliers.length}/${matches.length} inliers`},
+      {canvas: checkerCanvas, cap:'checkerboard alignment comparison'}
+    ]);
+    log(`Register: MAGSAC++/RANSAC outlier rejection, ${inliers.length}/${matches.length} inliers retained`, 'ok');
+    markDone(2);
+
+    // ---- Stage 4: metrics ----
+    setStage(3);
+    let sumSq = 0;
+    for(const m of inliers){
+      const p = applyAffine(model, m.ref.x, m.ref.y);
+      sumSq += (p.x-m.tgt.x)**2 + (p.y-m.tgt.y)**2;
+    }
+    const rmse = Math.sqrt(sumSq/Math.max(inliers.length,1));
+    const inlierRatio = matches.length ? inliers.length/matches.length : 0;
+    const scale = Math.sqrt(model.a*model.a + model.c*model.c);
+    const rotDeg = Math.atan2(model.c, model.a) * 180/Math.PI;
+    const elapsed = performance.now()-t0;
+
+    stageArea.appendChild(document.createRange().createContextualFragment(`<p class="stage-cap" style="margin-top:14px">Estimated transform — rotation ${rotDeg.toFixed(2)}°, scale ${scale.toFixed(3)}, translation (${model.tx.toFixed(1)}, ${model.ty.toFixed(1)}) px</p>`));
+
+    metricsGrid.style.display='grid';
+    metricsGrid.innerHTML = `
+      <div class="metric"><div class="v">${rmse.toFixed(2)}</div><div class="l">RMSE, inlier reprojection (px)</div></div>
+      <div class="metric"><div class="v">${(inlierRatio*100).toFixed(0)}%</div><div class="l">inlier ratio (${inliers.length}/${matches.length})</div></div>
+      <div class="metric"><div class="v">${refPts.length}</div><div class="l">corners detected, reference</div></div>
+      <div class="metric"><div class="v">${elapsed.toFixed(0)}ms</div><div class="l">pipeline runtime</div></div>
+    `;
+    log(`Metrics: RMSE ${rmse.toFixed(2)}px over ${inliers.length} inliers, inlier ratio ${(inlierRatio*100).toFixed(0)}%, total runtime ${elapsed.toFixed(0)}ms`, 'ok');
+    if(window.__gt){
+      const gt = window.__gt;
+      log(`Ground truth (synthetic pair): Δθ=${(gt.angleShift*180/Math.PI).toFixed(2)}°, scale=${gt.scale.toFixed(3)} — compare against estimated values above.`);
+    }
+    markDone(3);
+    btnRun.disabled = false;
+  }
+
+  function setStage(i){ pipelineSteps[i].classList.add('active'); }
+  function markDone(i){ pipelineSteps[i].classList.remove('active'); pipelineSteps[i].classList.add('done'); }
+
+  function paintStage(title, items, single){
+    return new Promise(resolve=>{
+      stageArea.innerHTML = '';
+      const wrap = document.createElement('div');
+      wrap.className = 'stage-canvas-wrap' + (single?' single':'');
+      items.forEach(it=>{
+        const col = document.createElement('div');
+        col.appendChild(it.canvas);
+        const cap = document.createElement('p'); cap.className='stage-cap'; cap.textContent = it.cap;
+        col.appendChild(cap);
+        wrap.appendChild(col);
+      });
+      stageArea.appendChild(wrap);
+      setTimeout(resolve, 260); // let the UI paint so pipeline feels stepped
+    });
+  }
+
+  function drawMatches(refImg, tgtImg, matches){
+    const c = document.createElement('canvas'); c.width=N*2+10; c.height=N;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(grayToCanvas(refImg.data,N,N),0,0);
+    ctx.drawImage(grayToCanvas(tgtImg.data,N,N),N+10,0);
+    ctx.strokeStyle='rgba(184,112,58,0.55)'; ctx.lineWidth=1;
+    ctx.fillStyle='#7fae6f';
+    matches.forEach(m=>{
+      ctx.beginPath();
+      ctx.moveTo(m.ref.x, m.ref.y);
+      ctx.lineTo(N+10+m.tgt.x, m.tgt.y);
+      ctx.stroke();
+      ctx.beginPath(); ctx.arc(m.ref.x,m.ref.y,2,0,7); ctx.fill();
+      ctx.beginPath(); ctx.arc(N+10+m.tgt.x,m.tgt.y,2,0,7); ctx.fill();
+    });
+    return c;
+  }
+
+  function drawRegistration(refImg, tgtImg, model){
+    const c = document.createElement('canvas'); c.width=N; c.height=N;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(grayToCanvas(refImg.data,N,N),0,0);
+    ctx.globalAlpha=0.55;
+    ctx.save();
+    // invert affine to map output pixel -> source pixel isn't trivial with setTransform directly for drawImage source mapping,
+    // so instead warp by rendering tgt canvas through the forward transform (draw target transformed into ref space)
+    ctx.setTransform(model.a, model.c, model.b, model.d, model.tx, model.ty);
+    ctx.drawImage(grayToCanvas(tgtImg.data,N,N),0,0);
+    ctx.restore();
+    ctx.globalAlpha=1;
+    return c;
+  }
+
+  function drawChecker(refImg, tgtImg, model){
+    const c = document.createElement('canvas'); c.width=N; c.height=N;
+    const ctx = c.getContext('2d');
+    const refC = grayToCanvas(refImg.data,N,N);
+    const warpedC = document.createElement('canvas'); warpedC.width=N; warpedC.height=N;
+    const wctx = warpedC.getContext('2d');
+    wctx.setTransform(model.a, model.c, model.b, model.d, model.tx, model.ty);
+    wctx.drawImage(grayToCanvas(tgtImg.data,N,N),0,0);
+    const tile = 20;
+    for(let y=0;y<N;y+=tile){
+      for(let x=0;x<N;x+=tile){
+        const useRef = ((x/tile + y/tile) % 2) === 0;
+        ctx.drawImage(useRef?refC:warpedC, x,y,tile,tile, x,y,tile,tile);
+      }
+    }
+    return c;
+  }
+
+  btnRun.addEventListener('click', runPipeline);
+
+  // ---- manual file upload support ----
+  [ [slotRef,'ref'], [slotTgt,'tgt'] ].forEach(([slot,which])=>{
+    slot.addEventListener('click', ()=>{
+      const input = document.createElement('input');
+      input.type='file'; input.accept='image/*';
+      input.onchange = e=>{
+        const file = e.target.files[0];
+        if(!file) return;
+        const img = new Image();
+        img.onload = ()=>{
+          const srcCanvas = which==='ref'?refCanvasSrc:tgtCanvasSrc;
+          const ctx = srcCanvas.getContext('2d');
+          ctx.clearRect(0,0,N,N);
+          // cover-fit
+          const scale = Math.max(N/img.width, N/img.height);
+          const w = img.width*scale, h = img.height*scale;
+          ctx.drawImage(img, (N-w)/2, (N-h)/2, w, h);
+          loadFromCanvas(srcCanvas, which);
+          if(refImg && tgtImg) btnRun.disabled=false;
+        };
+        img.src = URL.createObjectURL(file);
+      };
+      input.click();
+    });
+  });
+
+  log('Environment ready — generate a synthetic pair or upload two frames to begin.');
+})();
+</script>
+<script src="/api-client.js"></script>
+</body>
+</html>

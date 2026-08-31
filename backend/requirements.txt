@@ -1,0 +1,9 @@
+--extra-index-url https://download.pytorch.org/whl/cpu
+fastapi==0.115.12
+uvicorn[standard]==0.34.2
+python-multipart==0.0.20
+opencv-python-headless==4.11.0.86
+numpy==2.2.5
+torch==2.5.1+cpu
+kornia==0.8.1
+httpx==0.28.1
