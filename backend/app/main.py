@@ -157,17 +157,18 @@ def readyz() -> dict[str, str]:
     return {"status": "ready", "device": str(state.device)}
 
 
-@app.post("/api/match")
-async def match(
-    image0: UploadFile = File(...),
-    image1: UploadFile = File(...),
-    method: Literal["sift", "loftr"] = Query("loftr"),
-    include_visualization: bool = Query(True),
-) -> dict:
-    left, right = await asyncio.gather(decode_image(image0), decode_image(image1))
-    points0, points1, confidence = await asyncio.to_thread(
-        sift_matches if method == "sift" else loftr_matches, left, right
-    )
+@app.get("/api/datasets")
+def datasets() -> dict:
+    """Authoritative source links for the user-supplied lunar image pairs."""
+    return {"sources": [
+        {"mission": "Chandrayaan-2", "instruments": "OHRC · TMC-2 · IIRS", "url": "https://chmapbrowse.issdc.gov.in/", "access": "Registration required for image download"},
+        {"mission": "LRO", "instruments": "NAC", "url": "https://quickmap.lroc.asu.edu/", "access": "Public map and image search"},
+        {"mission": "SELENE (Kaguya)", "instruments": "TC · MI · HDTV", "url": "https://darts.isas.jaxa.jp/app/pdap/selene/", "access": "Public JAXA data archive"},
+    ]}
+
+
+def make_result(method: str, left: np.ndarray, right: np.ndarray, points0: np.ndarray, points1: np.ndarray,
+                confidence: np.ndarray, include_visualization: bool) -> dict:
     homography, inliers = robust_homography(points0, points1)
     result = {
         "method": method,
@@ -184,6 +185,24 @@ async def match(
     if include_visualization:
         result["visualization_jpeg_base64"] = visualise(left, right, points0, points1, inliers)
     return result
+
+
+@app.post("/api/match")
+async def match(
+    image0: UploadFile = File(...),
+    image1: UploadFile = File(...),
+    method: Literal["sift", "loftr", "all"] = Query("loftr"),
+    include_visualization: bool = Query(True),
+) -> dict:
+    left, right = await asyncio.gather(decode_image(image0), decode_image(image1))
+    matchers = [("sift", sift_matches), ("loftr", loftr_matches)] if method == "all" else [
+        (method, sift_matches if method == "sift" else loftr_matches)
+    ]
+    results = []
+    for name, matcher in matchers:
+        points0, points1, confidence = await asyncio.to_thread(matcher, left, right)
+        results.append(make_result(name, left, right, points0, points1, confidence, include_visualization))
+    return {"method": "all", "results": results} if method == "all" else results[0]
 
 
 # The demo UI and API intentionally share an origin in production, so there is

@@ -37,6 +37,11 @@ body{min-height:100vh;}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:18px;}
 .panel + .panel{margin-top:16px;}
 .panel h2{font-size:12.5px;text-transform:none;letter-spacing:0.02em;color:var(--ink-dim);margin:0 0 12px;font-weight:600;}
+.source-note{font-size:11.5px;line-height:1.45;color:var(--ink-dim);margin:0 0 10px;}
+.source-list{display:grid;gap:6px;}
+.source-link{display:block;border:1px solid var(--line);border-radius:5px;padding:8px 9px;color:var(--ink);text-decoration:none;background:var(--panel-2);font-size:12px;line-height:1.35;}
+.source-link:hover{border-color:var(--accent-soft);}.source-link strong{color:var(--accent);font-family:var(--mono);font-size:11px;display:block;}
+.gsd-input{width:78px;background:#11161b;border:1px solid var(--line);border-radius:4px;color:var(--ink);padding:5px 6px;font-family:var(--mono);font-size:12px;}
 
 .frames{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
 .frame-slot{position:relative;aspect-ratio:1;border:1px dashed var(--line);border-radius:5px;overflow:hidden;background:#0e1114;display:flex;align-items:center;justify-content:center;}
@@ -92,7 +97,7 @@ button.synth:hover{border-color:var(--accent-soft);}
   <div class="masthead">
     <div>
       <h1>Lunar frame registration</h1>
-      <p>Aligns Chandrayaan-2 OHRC/TMC-style image pairs across illumination and orbit change, entirely in the browser.</p>
+      <p>Match, align, and score Chandrayaan-2, LRO NAC, and SELENE lunar image pairs across illumination and orbit change.</p>
     </div>
     <span class="tag">hybrid vision pipeline</span>
   </div>
@@ -106,23 +111,37 @@ button.synth:hover{border-color:var(--accent-soft);}
           <div class="frame-slot" id="slotRef"><span class="lbl">reference</span><div class="frame-empty">no frame</div></div>
           <div class="frame-slot" id="slotTgt"><span class="lbl">target</span><div class="frame-empty">no frame</div></div>
         </div>
-        <button class="synth" id="btnSynth">Generate synthetic pair</button>
+        <button class="synth" id="btnSynth">Use synthetic demo pair</button>
+      </div>
+
+      <div class="panel">
+        <h2>Dataset sources</h2>
+        <p class="source-note">Download a compatible 8-bit PNG/JPG pair, then click each frame above to upload. No mission imagery is copied or scraped by this app.</p>
+        <div class="source-list">
+          <a class="source-link" target="_blank" rel="noopener" href="https://chmapbrowse.issdc.gov.in/"><strong>CHANDRAYAAN-2 · OHRC / TMC-2 / IIRS</strong>ISRO Data Explorer — login required for downloads</a>
+          <a class="source-link" target="_blank" rel="noopener" href="https://quickmap.lroc.asu.edu/"><strong>LRO · NAC</strong>QuickMap / LROC image search</a>
+          <a class="source-link" target="_blank" rel="noopener" href="https://darts.isas.jaxa.jp/app/pdap/selene/"><strong>SELENE · KAGUYA</strong>JAXA DARTS archive — TC, MI, and HDTV products</a>
+        </div>
       </div>
 
       <div class="panel">
         <h2>Matcher</h2>
         <div class="matcher-opts" id="matcherOpts">
-          <label class="mopt active" data-m="sift">
-            <input type="radio" name="matcher" value="sift" checked>
-            <span><span class="name">SIFT</span><span class="desc">Sparse corner features, tight patch correlation. Precise, fewer matches.</span></span>
+          <label class="mopt" data-m="sift">
+            <input type="radio" name="matcher" value="sift">
+            <span><span class="name">SIFT (baseline)</span><span class="desc">Classical OpenCV features — fast baseline; less robust to illumination change.</span></span>
           </label>
           <label class="mopt" data-m="loftr">
             <input type="radio" name="matcher" value="loftr">
-            <span><span class="name">LoFTR</span><span class="desc">Dense correspondence search, lower acceptance threshold. More matches, more noise.</span></span>
+            <span><span class="name">LoFTR (illumination-robust)</span><span class="desc">Pretrained dense correspondence model for orbital and sun-angle change.</span></span>
           </label>
           <label class="mopt" data-m="rift">
             <input type="radio" name="matcher" value="rift">
-            <span><span class="name">RIFT</span><span class="desc">Gradient-orientation patches, robust to the illumination shift between frames.</span></span>
+            <span><span class="name">RIFT (phase-congruency)</span><span class="desc">Local browser demonstrator for illumination-robust gradient matching.</span></span>
+          </label>
+          <label class="mopt active" data-m="all">
+            <input type="radio" name="matcher" value="all" checked>
+            <span><span class="name">Run all (bake-off)</span><span class="desc">Rank real SIFT and LoFTR runs side by side by geometric inlier score.</span></span>
           </label>
         </div>
       </div>
@@ -133,7 +152,8 @@ button.synth:hover{border-color:var(--accent-soft);}
         <div class="param-row"><label>Grid columns</label><input type="range" id="pCols" min="2" max="10" value="6"><span class="val" id="vCols">6</span></div>
         <div class="param-row"><label>Max matches / tile</label><input type="range" id="pMax" min="2" max="15" value="6"><span class="val" id="vMax">6</span></div>
         <div class="param-row"><label>Search radius (px)</label><input type="range" id="pRad" min="8" max="48" value="24"><span class="val" id="vRad">24</span></div>
-        <button class="run-btn" id="btnRun" disabled>Run pipeline</button>
+        <div class="param-row"><label>Ground sample distance (m/px)</label><input class="gsd-input" id="pGsd" type="number" min="0" step="any" placeholder="optional"></div>
+        <button class="run-btn" id="btnRun" disabled>Run all matchers</button>
       </div>
 
     </div>
@@ -183,7 +203,7 @@ button.synth:hover{border-color:var(--accent-soft);}
   }
 
   // ---------- param wiring ----------
-  const params = {rows:6, cols:6, max:6, rad:24, matcher:'sift'};
+  const params = {rows:6, cols:6, max:6, rad:24, matcher:'all'};
   function bindRange(id, valId, key){
     const el = document.getElementById(id), v = document.getElementById(valId);
     el.addEventListener('input', ()=>{ params[key] = parseInt(el.value,10); v.textContent = el.value; });
@@ -197,6 +217,7 @@ button.synth:hover{border-color:var(--accent-soft);}
       params.matcher = r.value;
       document.querySelectorAll('.mopt').forEach(m=>m.classList.remove('active'));
       r.closest('.mopt').classList.add('active');
+      btnRun.textContent = r.value === 'all' ? 'Run all matchers' : 'Run ' + r.value.toUpperCase() + ' matcher';
     });
   });
 
